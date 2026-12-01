@@ -19976,8 +19976,13 @@ var asBool = (value) => {
 };
 
 // src/docker.js
-var GITHUB_REGISTRY_URLS = ["docker.pkg.github.com", "ghcr.io"];
+var LEGACY_GITHUB_REGISTRY = "docker.pkg.github.com";
+var GITHUB_REGISTRY_URLS = [LEGACY_GITHUB_REGISTRY, "ghcr.io"];
+var LEGACY_GITHUB_REGISTRY_WARNING = `${LEGACY_GITHUB_REGISTRY} is deprecated and no longer tested by this action. Pushes fail with "401 Unauthorized" when Docker uses the containerd image store, which is the default on Docker 29+ and on ubuntu-latest runners. Migrate to ghcr.io: https://docs.github.com/en/packages/working-with-a-github-packages-registry/migrating-to-the-container-registry-from-the-docker-registry`;
 var createFullImageName = (registry, image, githubOwner) => {
+  if (registry === LEGACY_GITHUB_REGISTRY) {
+    warning(LEGACY_GITHUB_REGISTRY_WARNING);
+  }
   if (GITHUB_REGISTRY_URLS.includes(registry)) {
     return `${registry}/${githubOwner.toLowerCase()}/${image}`;
   }
