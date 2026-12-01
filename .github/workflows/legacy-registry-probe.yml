@@ -23,17 +23,22 @@ jobs:
         include:
           - name: 'control: ubuntu-latest, defaults'
             os: ubuntu-latest
-            noAttestations: 'false'
-          - name: 'A: ubuntu-24.04, defaults'
-            os: ubuntu-24.04
-            noAttestations: 'false'
-          - name: 'B: ubuntu-latest, BUILDX_NO_DEFAULT_ATTESTATIONS=1'
+            classicStore: false
+          - name: 'C: ubuntu-latest, containerd image store disabled'
             os: ubuntu-latest
-            noAttestations: '1'
-    env:
-      BUILDX_NO_DEFAULT_ATTESTATIONS: ${{ matrix.noAttestations }}
+            classicStore: true
     steps:
       - uses: actions/checkout@v6
+
+      - name: Disable containerd image store
+        if: ${{ matrix.classicStore }}
+        run: |
+          f=/etc/docker/daemon.json
+          [ -s "$f" ] || echo '{}' | sudo tee "$f" >/dev/null
+          jq '.features["containerd-snapshotter"] = false' "$f" | sudo tee "$f.new" >/dev/null
+          sudo mv "$f.new" "$f"
+          cat "$f"
+          sudo systemctl restart docker
 
       - name: Tool versions
         run: |
