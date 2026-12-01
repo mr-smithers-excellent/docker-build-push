@@ -5,7 +5,34 @@ on:
     types: [ok-to-test-command]
 
 jobs:
+  # Close the race between a maintainer's /ok-to-test and the checkout: only
+  # run if the SHA the maintainer named is still the PR head, and then test
+  # exactly that commit (never a moving ref like refs/pull/N/merge).
+  verify-approved-sha:
+    name: Verify approved SHA
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - name: Check /ok-to-test sha= matches the PR head
+        id: check
+        env:
+          APPROVED_SHA: ${{ github.event.client_payload.slash_command.args.named.sha }}
+          HEAD_SHA: ${{ github.event.client_payload.pull_request.head.sha }}
+        run: |
+          if ! [[ "$APPROVED_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::Usage: /ok-to-test sha=<SHA of the PR head commit you reviewed (at least 7 characters)>"
+            exit 1
+          fi
+          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || [[ "$HEAD_SHA" != "$APPROVED_SHA"* ]]; then
+            echo "::error::PR head is $HEAD_SHA but $APPROVED_SHA was approved. Review the new commits, then comment /ok-to-test sha=<new head SHA>."
+            exit 1
+          fi
+          echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
   e2e:
+    needs: verify-approved-sha
     uses: ./.github/workflows/e2e.yml
     permissions:
       contents: read
@@ -14,3 +41,4 @@ jobs:
     secrets: inherit
     with:
       pr-trigger: true
+      ref: ${{ needs.verify-approved-sha.outputs.sha }}
