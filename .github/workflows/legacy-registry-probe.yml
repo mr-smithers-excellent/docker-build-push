@@ -1,0 +1,56 @@
+# TEMPORARY diagnostic workflow - delete after use.
+# Checks why "GHCR Legacy e2e" has failed since ubuntu-latest moved to
+# ubuntu-26.04 (Nov 8, 2026): push to docker.pkg.github.com returns 401
+# on a blob HEAD. Theory: the newer Docker adds attestation manifests,
+# which the legacy registry rejects.
+name: 'Legacy registry probe (temporary)'
+
+on:
+  push:
+    branches: [claude/amazing-mccarthy-lsy7ig]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  probe:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 'control: ubuntu-latest, defaults'
+            os: ubuntu-latest
+            noAttestations: 'false'
+          - name: 'A: ubuntu-24.04, defaults'
+            os: ubuntu-24.04
+            noAttestations: 'false'
+          - name: 'B: ubuntu-latest, BUILDX_NO_DEFAULT_ATTESTATIONS=1'
+            os: ubuntu-latest
+            noAttestations: '1'
+    env:
+      BUILDX_NO_DEFAULT_ATTESTATIONS: ${{ matrix.noAttestations }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Tool versions
+        run: |
+          docker version
+          docker buildx version
+          docker info --format '{{json .DriverStatus}}'
+
+      - name: Build and push Docker image
+        id: docker
+        uses: ./
+        with:
+          image: docker-build-push/e2e-image
+          tags: probe-${{ github.run_id }}-${{ strategy.job-index }}
+          registry: docker.pkg.github.com
+          dockerfile: ./e2e/Dockerfile
+          username: ${{ secrets.GH_USERNAME }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify Docker image
+        run: docker pull ${{ steps.docker.outputs.imageFullName }}:probe-${{ github.run_id }}-${{ strategy.job-index }}
