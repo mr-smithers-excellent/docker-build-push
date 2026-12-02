@@ -62,13 +62,6 @@ jobs:
             username: ACR_USERNAME
             password: ACR_PASSWORD
 
-          - name: GHCR Legacy e2e
-            image: docker-build-push/e2e-image
-            dockerfile: ./e2e/Dockerfile
-            registry: docker.pkg.github.com
-            username: GH_USERNAME
-            password: GITHUB_TOKEN
-
           - name: GHCR e2e
             image: hello-world
             dockerfile: ./e2e/multi.Dockerfile

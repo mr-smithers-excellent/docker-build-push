@@ -99,9 +99,21 @@ jobs:
 
             console.log(`Created release: ${release.html_url}`);
 
+      # v* tags are protected by the "Protect version tags" ruleset. Only the
+      # Docker Build & Push Action GitHub App may bypass it, so the major tag is
+      # moved with a short-lived token from that app, scoped to contents: write.
+      - name: Generate app token for tag update
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.GH_APP_ID }}
+          private-key: ${{ secrets.GH_APP_KEY }}
+          permission-contents: write
+
       - name: Update major version tag
         uses: actions/github-script@v9
         with:
+          github-token: ${{ steps.app-token.outputs.token }}
           script: |
             const majorTag = "v${{ steps.version.outputs.major }}";
             const sha = context.sha;

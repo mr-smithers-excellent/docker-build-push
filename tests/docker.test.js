@@ -15,6 +15,30 @@ const { default: MockDate } = await import('mockdate');
 const docker = await import('../src/docker.js');
 const { cpOptions } = await import('../src/utils.js');
 
+describe('Create full image name', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test('ghcr.io includes the lowercased owner and does not warn', () => {
+    expect(docker.createFullImageName('ghcr.io', 'image-name', 'MockOrg')).toBe('ghcr.io/mockorg/image-name');
+    expect(core.warning).not.toHaveBeenCalled();
+  });
+
+  test('Legacy docker.pkg.github.com includes the owner and warns that it is deprecated', () => {
+    expect(docker.createFullImageName('docker.pkg.github.com', 'repo/image-name', 'MockOrg')).toBe(
+      'docker.pkg.github.com/mockorg/repo/image-name'
+    );
+    expect(core.warning).toHaveBeenCalledTimes(1);
+    expect(core.warning).toHaveBeenCalledWith(expect.stringContaining('docker.pkg.github.com is deprecated'));
+  });
+
+  test('Other registries do not include the owner and do not warn', () => {
+    expect(docker.createFullImageName('docker.io', 'user/image-name', 'MockOrg')).toBe('docker.io/user/image-name');
+    expect(core.warning).not.toHaveBeenCalled();
+  });
+});
+
 describe('Create Docker image tags', () => {
   let addLatest;
   let addTimestamp;
