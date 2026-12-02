@@ -9,7 +9,7 @@ on:
         required: true
         type: boolean
       ref:
-        description: 'Git ref to check out (used when pr-trigger is false)'
+        description: 'Git ref to check out. For pr-trigger runs, the approved PR head SHA'
         default: ''
         required: false
         type: string
@@ -72,36 +72,25 @@ jobs:
             password: GHCR_TOKEN
 
     steps:
-      - name: Check out code current branch
-        if: ${{ !inputs.pr-trigger }}
+      - name: Check out code
         uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref || github.sha }}
-
-      - name: Check out merge code
-        if: ${{ inputs.pr-trigger }}
-        uses: actions/checkout@v6
-        with:
-          ref: 'refs/pull/${{ github.event.client_payload.pull_request.number }}/merge'
+          persist-credentials: false
 
       - name: Create check run
         if: ${{ inputs.pr-trigger }}
         uses: actions/github-script@v9
         env:
           name: ${{ matrix.name }}
-          number: ${{ github.event.client_payload.pull_request.number }}
+          sha: ${{ inputs.ref }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const { data: pull } = await github.rest.pulls.get({
-              ...context.repo,
-              pull_number: process.env.number
-            });
-            const sha = pull.head.sha;
             const { data: check } = await github.rest.checks.create({
               ...context.repo,
               name: process.env.name,
-              head_sha: sha
+              head_sha: process.env.sha
             });
             return check;
 
@@ -153,21 +142,15 @@ jobs:
         if: ${{ inputs.pr-trigger && always() }}
         uses: actions/github-script@v9
         env:
-          number: ${{ github.event.client_payload.pull_request.number }}
-          job: ${{ github.job }}
+          sha: ${{ inputs.ref }}
           conclusion: ${{ job.status }}
           name: ${{ matrix.name }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const { data: pull } = await github.rest.pulls.get({
-              ...context.repo,
-              pull_number: process.env.number
-            });
-            const ref = pull.head.sha;
             const { data: checks } = await github.rest.checks.listForRef({
               ...context.repo,
-              ref
+              ref: process.env.sha
             });
             const check = checks.check_runs.filter(c => c.name === process.env.name);
             const { data: result } = await github.rest.checks.update({
@@ -180,4 +163,4 @@ jobs:
 
       - name: Dump context
         if: always()
-        uses: crazy-max/ghaction-dump-context@v2
+        uses: crazy-max/ghaction-dump-context@5355a8e5e6ac5a302e746a1c4b7747a0393863c8 # v2.3.0
