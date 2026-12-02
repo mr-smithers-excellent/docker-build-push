@@ -8,12 +8,50 @@ permissions:
   contents: read
 
 jobs:
+  # Runs the PR's code and its new dependencies, so it gets no secrets and a
+  # read-only token. It hands the rebuilt dist/ to sync-dist as an artifact.
   unit-tests:
     if: ${{ github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
     name: Unit Tests
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    steps:
+      - name: Check out PR code
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install dependencies (no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Run unit tests
+        run: npm run test
+
+      - name: Build dist/
+        run: npm run build
+
+      - name: Upload dist/
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          retention-days: 1
+
+  # Holds DEPENDABOT_DIST_TOKEN but never installs or runs the PR's code: it
+  # only commits the dist/ artifact built above if it differs.
+  sync-dist:
+    needs: unit-tests
+    if: ${{ github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
+    name: Sync dist/
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Check out PR code
         uses: actions/checkout@v6
@@ -21,19 +59,16 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           token: ${{ secrets.DEPENDABOT_DIST_TOKEN }}
 
-      - uses: actions/setup-node@v6
+      - name: Download dist/
+        uses: actions/download-artifact@v8
         with:
-          node-version: 24
+          name: dist
+          path: dist/
 
-      - name: Build
-        run: npm ci
-
-      - name: Run unit tests
-        run: npm run test
-
-      - name: Sync dist/ if stale
+      - name: Commit dist/ if stale
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
-          npm run build
           git add dist/
           if git diff --staged --quiet; then
             echo "dist/ is up-to-date"
@@ -41,7 +76,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git commit -m "chore: rebuild dist"
-            git push origin HEAD:${{ github.event.pull_request.head.ref }}
+            git push origin "HEAD:refs/heads/${HEAD_REF}"
           fi
 
   e2e:
@@ -56,7 +91,7 @@ jobs:
       ref: ${{ github.event.pull_request.head.sha }}
 
   auto-merge:
-    needs: [unit-tests, e2e]
+    needs: [unit-tests, sync-dist, e2e]
     if: ${{ github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     permissions:
