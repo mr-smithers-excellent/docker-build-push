@@ -3,9 +3,12 @@ name: 'Pull Request'
 on: [pull_request]
 
 jobs:
+  # Runs on every PR, Dependabot's included, so the required "Unit Tests"
+  # check always comes from a real run. No secrets are used.
   run-tests:
-    if: ${{ github.actor != 'dependabot[bot]' }}
     name: Unit Tests
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Check out code
@@ -16,7 +19,7 @@ jobs:
           node-version: 24
 
       - name: Build
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Run unit tests
         run: npm run test
@@ -29,13 +32,13 @@ jobs:
 
   e2e:
     # Same-repo PRs already get secrets under plain `pull_request` (GitHub only
-    # withholds secrets for fork PRs), so this can run automatically on every
-    # push without the /ok-to-test gate. Fork PRs are excluded explicitly:
-    # they'd get no secrets anyway, so the e2e steps would just fail. Dependabot
-    # PRs are also excluded: GitHub withholds secrets from Dependabot-triggered
-    # pull_request events regardless of same-repo status, and dependabot.yml
-    # already runs e2e for those (with secrets, via pull_request_target).
-    if: ${{ github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
+    # withholds secrets for fork PRs), so this runs automatically on every push.
+    # Excluded:
+    # - Fork PRs: they get no secrets, so the e2e steps would just fail.
+    # - Dependabot branches, whoever pushed: new dependency code must not run
+    #   with registry/cloud secrets until a maintainer approves the exact
+    #   commit with /ok-to-test sha=<SHA> (see ok-to-test.yml).
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'dependabot/') }}
     uses: ./.github/workflows/e2e.yml
     permissions:
       contents: read

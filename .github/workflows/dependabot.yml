@@ -1,7 +1,14 @@
 name: Dependabot
 
+# Runs on `pull_request`, not `pull_request_target`: GitHub blocks
+# pull_request_target on public repos by default, and the workflow no longer
+# needs it. Dependabot-triggered pull_request runs read Dependabot secrets
+# (only DEPENDABOT_DIST_TOKEN is stored there), never the Actions secrets.
+#
+# e2e is not run here. A maintainer reviews the PR and approves the exact
+# commit with /ok-to-test sha=<SHA>; auto-merge waits for those checks.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -10,9 +17,12 @@ permissions:
 jobs:
   # Runs the PR's code and its new dependencies, so it gets no secrets and a
   # read-only token. It hands the rebuilt dist/ to sync-dist as an artifact.
+  # Not named "Unit Tests": this job is skipped on non-Dependabot PRs, and a
+  # skipped check would count as passing the required "Unit Tests" check.
+  # pr.yml provides that check on every PR.
   unit-tests:
     if: ${{ github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
-    name: Unit Tests
+    name: Build dist/
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -79,19 +89,8 @@ jobs:
             git push origin "HEAD:refs/heads/${HEAD_REF}"
           fi
 
-  e2e:
-    if: ${{ github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
-    uses: ./.github/workflows/e2e.yml
-    permissions:
-      contents: read
-      packages: write
-    secrets: inherit
-    with:
-      pr-trigger: false
-      ref: ${{ github.event.pull_request.head.sha }}
-
   auto-merge:
-    needs: [unit-tests, sync-dist, e2e]
+    needs: [unit-tests, sync-dist]
     if: ${{ github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     permissions:

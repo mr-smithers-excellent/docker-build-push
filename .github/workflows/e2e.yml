@@ -78,11 +78,14 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
 
+      # Report the result on the approved PR commit under the same name as the
+      # required status check, so an /ok-to-test run can satisfy it.
       - name: Create check run
+        id: check-run
         if: ${{ inputs.pr-trigger }}
         uses: actions/github-script@v9
         env:
-          name: ${{ matrix.name }}
+          name: e2e / ${{ matrix.name }}
           sha: ${{ inputs.ref }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -90,9 +93,10 @@ jobs:
             const { data: check } = await github.rest.checks.create({
               ...context.repo,
               name: process.env.name,
-              head_sha: process.env.sha
+              head_sha: process.env.sha,
+              status: 'in_progress'
             });
-            return check;
+            return check.id;
 
       - name: Resolve registry and image
         id: resolve
@@ -139,27 +143,20 @@ jobs:
           docker image inspect ${{ steps.docker.outputs.imageFullName }}:${{ github.run_id }}
 
       - name: Update check run
-        if: ${{ inputs.pr-trigger && always() }}
+        if: ${{ inputs.pr-trigger && always() && steps.check-run.outputs.result }}
         uses: actions/github-script@v9
         env:
-          sha: ${{ inputs.ref }}
+          check_run_id: ${{ steps.check-run.outputs.result }}
           conclusion: ${{ job.status }}
-          name: ${{ matrix.name }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const { data: checks } = await github.rest.checks.listForRef({
+            await github.rest.checks.update({
               ...context.repo,
-              ref: process.env.sha
-            });
-            const check = checks.check_runs.filter(c => c.name === process.env.name);
-            const { data: result } = await github.rest.checks.update({
-              ...context.repo,
-              check_run_id: check[0].id,
+              check_run_id: Number(process.env.check_run_id),
               status: 'completed',
               conclusion: process.env.conclusion
             });
-            return result;
 
       - name: Dump context
         if: always()
