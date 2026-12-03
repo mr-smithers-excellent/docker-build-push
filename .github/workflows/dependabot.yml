@@ -17,9 +17,12 @@ permissions:
 jobs:
   # Runs the PR's code and its new dependencies, so it gets no secrets and a
   # read-only token. It hands the rebuilt dist/ to sync-dist as an artifact.
+  # Not named "Unit Tests": this job is skipped on non-Dependabot PRs, and a
+  # skipped check would count as passing the required "Unit Tests" check.
+  # pr.yml provides that check on every PR.
   unit-tests:
     if: ${{ github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
-    name: Unit Tests
+    name: Build dist/
     runs-on: ubuntu-latest
     permissions:
       contents: read
