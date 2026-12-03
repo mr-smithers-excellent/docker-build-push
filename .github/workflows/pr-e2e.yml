@@ -21,11 +21,14 @@ jobs:
           APPROVED_SHA: ${{ github.event.client_payload.slash_command.args.named.sha }}
           HEAD_SHA: ${{ github.event.client_payload.pull_request.head.sha }}
         run: |
-          if ! [[ "$APPROVED_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
-            echo "::error::Usage: /ok-to-test sha=<SHA of the PR head commit you reviewed (at least 7 characters)>"
+          # Require the full SHA and compare with equality. A short prefix can
+          # be matched by a different, precomputed commit.
+          APPROVED_SHA="${APPROVED_SHA,,}"
+          if ! [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Usage: /ok-to-test sha=<full 40-character SHA of the PR head commit you reviewed>"
             exit 1
           fi
-          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || [[ "$HEAD_SHA" != "$APPROVED_SHA"* ]]; then
+          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || [[ "$HEAD_SHA" != "$APPROVED_SHA" ]]; then
             echo "::error::PR head is $HEAD_SHA but $APPROVED_SHA was approved. Review the new commits, then comment /ok-to-test sha=<new head SHA>."
             exit 1
           fi
