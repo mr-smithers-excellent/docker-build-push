@@ -1,6 +1,6 @@
 name: Ok To Test
 
-# Maintainers approve e2e runs on fork PRs by commenting:
+# Maintainers approve e2e runs on fork and Dependabot PRs by commenting:
 #   /ok-to-test sha=<full 40-character SHA of the PR head commit you reviewed>
 # Short SHAs are rejected: a prefix can be matched by a different commit.
 # pr-e2e.yml refuses to run unless that SHA is still the PR head, so commits
