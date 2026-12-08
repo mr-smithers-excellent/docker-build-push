@@ -3,7 +3,9 @@ name: 'Release'
 on:
   push:
     tags:
-      - 'v*'
+      # Full versions only. The release job moves the major tag (e.g. v7), and
+      # that push must not start another release run.
+      - 'v*.*.*'
 
 jobs:
   release:
@@ -40,7 +42,11 @@ jobs:
       - name: Generate release notes
         id: notes
         uses: actions/github-script@v9
+        env:
+          CURRENT_TAG: ${{ steps.version.outputs.tag }}
         with:
+          # Return the notes as plain text; the default JSON encoding wraps them in quotes.
+          result-encoding: string
           script: |
             const { data: releases } = await github.rest.repos.listReleases({
               ...context.repo,
@@ -48,7 +54,7 @@ jobs:
             });
 
             const previousTag = releases.length > 0 ? releases[0].tag_name : null;
-            const currentTag = '${{ steps.version.outputs.tag }}';
+            const currentTag = process.env.CURRENT_TAG;
 
             let compareUrl = '';
             let commits = [];
@@ -87,13 +93,18 @@ jobs:
 
       - name: Create Release
         uses: actions/github-script@v9
+        # Passed through env, not expanded inside the script: the notes contain
+        # commit subjects, and a backtick or ${...} in one would run as code.
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_NOTES: ${{ steps.notes.outputs.result }}
         with:
           script: |
             const { data: release } = await github.rest.repos.createRelease({
               ...context.repo,
-              tag_name: '${{ steps.version.outputs.tag }}',
-              name: '${{ steps.version.outputs.tag }}',
-              body: `${{ steps.notes.outputs.result }}`,
+              tag_name: process.env.RELEASE_TAG,
+              name: process.env.RELEASE_TAG,
+              body: process.env.RELEASE_NOTES,
               make_latest: 'true'
             });
 
@@ -112,10 +123,12 @@ jobs:
 
       - name: Update major version tag
         uses: actions/github-script@v9
+        env:
+          MAJOR: ${{ steps.version.outputs.major }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
-            const majorTag = "v${{ steps.version.outputs.major }}";
+            const majorTag = `v${process.env.MAJOR}`;
             const sha = context.sha;
             try {
               await github.rest.git.updateRef({
