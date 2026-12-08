@@ -5,6 +5,9 @@ name: Ok To Test
 # Short SHAs are rejected: a prefix can be matched by a different commit.
 # pr-e2e.yml refuses to run unless that SHA is still the PR head, so commits
 # pushed after the review are never run with secrets.
+#
+# Dependabot PRs that change only package.json/package-lock.json are approved
+# automatically by the approve-e2e job in dependabot.yml.
 
 on:
   issue_comment:

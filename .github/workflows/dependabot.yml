@@ -5,8 +5,10 @@ name: Dependabot
 # needs it. Dependabot-triggered pull_request runs read Dependabot secrets
 # (only DEPENDABOT_DIST_TOKEN is stored there), never the Actions secrets.
 #
-# e2e is not run here. A maintainer reviews the PR and approves the exact
-# commit with /ok-to-test sha=<SHA>; auto-merge waits for those checks.
+# e2e is not run here. If the PR changes only package.json/package-lock.json,
+# approve-e2e approves it automatically (see that job). Otherwise a maintainer
+# reviews the PR and approves the exact commit with /ok-to-test sha=<SHA>.
+# Either way auto-merge waits for the e2e checks.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -62,6 +64,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      pushed: ${{ steps.commit.outputs.pushed }}
     steps:
       - name: Check out PR code
         uses: actions/checkout@v6
@@ -76,6 +80,7 @@ jobs:
           path: dist/
 
       - name: Commit dist/ if stale
+        id: commit
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
@@ -87,7 +92,77 @@ jobs:
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git commit -m "chore: rebuild dist"
             git push origin "HEAD:refs/heads/${HEAD_REF}"
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
           fi
+
+  # Approves e2e automatically when the PR changes nothing but package.json
+  # and/or package-lock.json. The e2e jobs run action.yml, dist/ and the e2e
+  # fixtures and never install dependencies, so for such a PR they run exactly
+  # the code already on the base branch: no new code gets the registry secrets.
+  # Any other change (dist/ rebuilt after a production dependency bump, a
+  # workflow file, ...) still waits for a maintainer's /ok-to-test sha=<SHA>.
+  #
+  # Sends the same repository_dispatch event that comment produces, so
+  # pr-e2e.yml runs as usual. GITHUB_TOKEN may trigger workflows with
+  # repository_dispatch. This job never checks out or runs the PR's code.
+  approve-e2e:
+    needs: [unit-tests, sync-dist]
+    # Skipped when sync-dist pushed a dist/ commit: the PR then changes dist/.
+    if: ${{ github.actor == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository && needs.sync-dist.outputs.pushed != 'true' }}
+    name: Auto-approve e2e
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the repository_dispatch event
+      pull-requests: write # post the approval note
+    steps:
+      - name: Approve e2e if only package.json/package-lock.json changed
+        uses: actions/github-script@v9
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        with:
+          script: |
+            const ALLOWED = new Set(['package.json', 'package-lock.json']);
+            const head = process.env.HEAD_SHA;
+            const base = process.env.BASE_SHA;
+            const number = Number(process.env.PR_NUMBER);
+
+            // Files changed by the PR at exactly this head commit.
+            const { data: cmp } = await github.rest.repos.compareCommitsWithBasehead({
+              ...context.repo,
+              basehead: `${base}...${head}`,
+              per_page: 100
+            });
+            const files = (cmp.files || []).flatMap(f => [f.filename, f.previous_filename].filter(Boolean));
+            const others = files.filter(f => !ALLOWED.has(f));
+            if (files.length === 0 || files.length >= 300 || others.length > 0) {
+              core.notice(`Not auto-approved: changes ${others.join(', ') || 'an unexpected file list'}. Review, then comment /ok-to-test sha=${head}`);
+              return;
+            }
+
+            // A newer push gets its own run; only approve the current head.
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            if (pr.state !== 'open' || pr.head.sha !== head) {
+              core.notice(`Not auto-approved: PR is ${pr.state} with head ${pr.head.sha}; this run checked ${head}.`);
+              return;
+            }
+
+            await github.rest.repos.createDispatchEvent({
+              ...context.repo,
+              event_type: 'ok-to-test-command',
+              client_payload: {
+                slash_command: { command: 'ok-to-test', args: { named: { sha: head } } },
+                pull_request: { number, head: { sha: head } }
+              }
+            });
+
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: number,
+              body: `✅ e2e auto-approved for \`${head}\`: only ${files.map(f => `\`${f}\``).join(' and ')} changed, so e2e runs the same action code as \`${pr.base.ref}\`.`
+            });
+            core.info(`Dispatched ok-to-test for ${head}`);
 
   auto-merge:
     needs: [unit-tests, sync-dist]
