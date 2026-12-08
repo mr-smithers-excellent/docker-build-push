@@ -215,18 +215,30 @@ describe('Create Docker image tags', () => {
   });
 });
 
+// Commands also receive env: process.env, so match the options we care about.
+const withOptions = options => expect.objectContaining(options);
+
 describe('Docker build, login & push commands', () => {
-  cp.execSync = jest.fn();
-  fs.existsSync = jest.fn();
+  // Spies (not reassignment) so afterAll restores the real functions for other test files.
+  jest.spyOn(cp, 'execSync').mockImplementation(() => {});
+  jest.spyOn(cp, 'execFileSync').mockImplementation(() => {});
+  jest.spyOn(fs, 'existsSync').mockImplementation(() => {});
+
+  // No command may ever be run through a shell (GHSA-5g33-2833-gvqh).
+  afterEach(() => {
+    expect(cp.execSync).not.toHaveBeenCalled();
+  });
 
   afterEach(() => {
     cp.execSync.mockReset();
+    cp.execFileSync.mockReset();
     fs.existsSync.mockReset();
     core.setFailed.mockReset();
   });
 
   afterAll(() => {
     cp.execSync.mockRestore();
+    cp.execFileSync.mockRestore();
     fs.existsSync.mockRestore();
     core.setFailed.mockRestore();
   });
@@ -265,7 +277,11 @@ describe('Docker build, login & push commands', () => {
 
       docker.build(image, dockerfile, buildOpts);
       expect(fs.existsSync).toHaveBeenCalledWith('Dockerfile');
-      expect(cp.execSync).toHaveBeenCalledWith(`docker build -f Dockerfile -t ${image}:${buildOpts.tags} .`, cpOptions);
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        ['build', '--file=Dockerfile', `--tag=${image}:v1`, '.'],
+        withOptions(cpOptions)
+      );
     });
 
     test('Build with build args', () => {
@@ -275,9 +291,17 @@ describe('Docker build, login & push commands', () => {
 
       docker.build(image, dockerfile, buildOpts);
       expect(fs.existsSync).toHaveBeenCalledWith('Dockerfile');
-      expect(cp.execSync).toHaveBeenCalledWith(
-        `docker build -f Dockerfile -t ${image}:${buildOpts.tags} --build-arg VERSION=latest --build-arg BUILD_DATE=2020-01-14 .`,
-        cpOptions
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        [
+          'build',
+          '--file=Dockerfile',
+          `--tag=${image}:latest`,
+          '--build-arg=VERSION=latest',
+          '--build-arg=BUILD_DATE=2020-01-14',
+          '.'
+        ],
+        withOptions(cpOptions)
       );
     });
 
@@ -289,9 +313,18 @@ describe('Docker build, login & push commands', () => {
 
       docker.build(image, dockerfile, buildOpts);
       expect(fs.existsSync).toHaveBeenCalledWith('Dockerfile');
-      expect(cp.execSync).toHaveBeenCalledWith(
-        `docker build -f Dockerfile -t ${image}:${buildOpts.tags} --label version=1.0 --label maintainer=mr-smithers-excellent --target builder .`,
-        cpOptions
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        [
+          'build',
+          '--file=Dockerfile',
+          `--tag=${image}:latest`,
+          '--label=version=1.0',
+          '--label=maintainer=mr-smithers-excellent',
+          '--target=builder',
+          '.'
+        ],
+        withOptions(cpOptions)
       );
     });
 
@@ -302,9 +335,10 @@ describe('Docker build, login & push commands', () => {
 
       docker.build(image, dockerfile, buildOpts);
       expect(fs.existsSync).toHaveBeenCalledWith('Dockerfile');
-      expect(cp.execSync).toHaveBeenCalledWith(
-        `docker build -f Dockerfile -t ${image}:${buildOpts.tags} --platform linux/amd64,linux/arm64 .`,
-        cpOptions
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        ['build', '--file=Dockerfile', `--tag=${image}:latest`, '--platform=linux/amd64,linux/arm64', '.'],
+        withOptions(cpOptions)
       );
     });
 
@@ -316,9 +350,17 @@ describe('Docker build, login & push commands', () => {
 
       docker.build(image, dockerfile, buildOpts);
       expect(fs.existsSync).toHaveBeenCalledWith('Dockerfile');
-      expect(cp.execSync).toHaveBeenCalledWith(
-        `docker build -f Dockerfile -t ${image}:${buildOpts.tags} --cache-from type=gha --cache-to type=gha,mode=max .`,
-        cpOptions
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        [
+          'build',
+          '--file=Dockerfile',
+          `--tag=${image}:latest`,
+          '--cache-from=type=gha',
+          '--cache-to=type=gha,mode=max',
+          '.'
+        ],
+        withOptions(cpOptions)
       );
     });
 
@@ -329,9 +371,10 @@ describe('Docker build, login & push commands', () => {
 
       docker.build(image, dockerfile, buildOpts);
       expect(fs.existsSync).toHaveBeenCalledWith('Dockerfile');
-      expect(cp.execSync).toHaveBeenCalledWith(
-        `docker build -f Dockerfile -t ${image}:${buildOpts.tags} --cache-from type=registry,ref=myimage:cache .`,
-        cpOptions
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        ['build', '--file=Dockerfile', `--tag=${image}:latest`, '--cache-from=type=registry,ref=myimage:cache', '.'],
+        withOptions(cpOptions)
       );
     });
 
@@ -342,9 +385,10 @@ describe('Docker build, login & push commands', () => {
 
       docker.build(image, dockerfile, buildOpts);
       expect(fs.existsSync).toHaveBeenCalledWith('Dockerfile');
-      expect(cp.execSync).toHaveBeenCalledWith(
-        `docker build -f Dockerfile -t ${image}:${buildOpts.tags} --cache-to type=gha,mode=max .`,
-        cpOptions
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        ['build', '--file=Dockerfile', `--tag=${image}:latest`, '--cache-to=type=gha,mode=max', '.'],
+        withOptions(cpOptions)
       );
     });
 
@@ -355,9 +399,17 @@ describe('Docker build, login & push commands', () => {
 
       docker.build(image, dockerfile, buildOpts);
       expect(fs.existsSync).toHaveBeenCalledWith('Dockerfile');
-      expect(cp.execSync).toHaveBeenCalledWith(
-        `docker build -f Dockerfile -t ${image}:${buildOpts.tags} --cache-from type=registry,ref=img:PR-1-buildcache --cache-from type=registry,ref=img:buildcache .`,
-        cpOptions
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        [
+          'build',
+          '--file=Dockerfile',
+          `--tag=${image}:latest`,
+          '--cache-from=type=registry,ref=img:PR-1-buildcache',
+          '--cache-from=type=registry,ref=img:buildcache',
+          '.'
+        ],
+        withOptions(cpOptions)
       );
     });
 
@@ -368,9 +420,17 @@ describe('Docker build, login & push commands', () => {
 
       docker.build(image, dockerfile, buildOpts);
       expect(fs.existsSync).toHaveBeenCalledWith('Dockerfile');
-      expect(cp.execSync).toHaveBeenCalledWith(
-        `docker build -f Dockerfile -t ${image}:${buildOpts.tags} --cache-to type=gha,mode=max --cache-to type=registry,ref=img:buildcache,mode=max .`,
-        cpOptions
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        [
+          'build',
+          '--file=Dockerfile',
+          `--tag=${image}:latest`,
+          '--cache-to=type=gha,mode=max',
+          '--cache-to=type=registry,ref=img:buildcache,mode=max',
+          '.'
+        ],
+        withOptions(cpOptions)
       );
     });
 
@@ -381,9 +441,10 @@ describe('Docker build, login & push commands', () => {
 
       docker.build(image, dockerfile, buildOpts);
       expect(fs.existsSync).toHaveBeenCalledWith('Dockerfile');
-      expect(cp.execSync).toHaveBeenCalledWith(
-        `docker build -f Dockerfile -t ${image}:${buildOpts.tags} ${buildOpts.buildDir}`,
-        cpOptions
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        ['build', '--file=Dockerfile', `--tag=${image}:v1`, 'working-dir'],
+        withOptions(cpOptions)
       );
     });
   });
@@ -406,29 +467,39 @@ describe('Docker build, login & push commands', () => {
 
       docker.login(username, password, registry);
 
-      expect(cp.execSync).toHaveBeenCalledWith(`docker login -u ${username} --password-stdin ${registry}`, {
-        input: password
-      });
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        ['login', `--username=${username}`, '--password-stdin', registry],
+        withOptions({ input: password })
+      );
     });
 
     test('ECR login', () => {
+      cp.execFileSync.mockReturnValueOnce('ecr-token');
       registry = '123456789123.dkr.ecr.us-east-1.amazonaws.com';
 
       docker.login(username, password, registry);
 
-      expect(cp.execSync).toHaveBeenCalledWith(
-        `aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin ${registry}`
+      expect(cp.execFileSync).toHaveBeenCalledWith('aws', ['ecr', 'get-login-password', '--region=us-east-1']);
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        ['login', '--username=AWS', '--password-stdin', registry],
+        withOptions({ input: 'ecr-token' })
       );
     });
 
     test('ECR Windows login', () => {
+      cp.execFileSync.mockReturnValueOnce('ecr-token');
       process.env.RUNNER_OS = 'Windows';
       registry = '123456789123.dkr.ecr.us-east-1.amazonaws.com';
 
       docker.login(username, password, registry);
 
-      expect(cp.execSync).toHaveBeenCalledWith(
-        `aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin ${registry}`
+      expect(cp.execFileSync).toHaveBeenCalledWith('aws', ['ecr', 'get-login-password', '--region=us-east-1']);
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        ['login', '--username=AWS', '--password-stdin', registry],
+        withOptions({ input: 'ecr-token' })
       );
     });
 
@@ -436,20 +507,20 @@ describe('Docker build, login & push commands', () => {
       const skipPush = true;
       docker.login(username, password, registry, skipPush);
 
-      expect(cp.execSync.mock.calls.length).toEqual(0);
+      expect(cp.execFileSync.mock.calls.length).toEqual(0);
     });
 
     test('Missing username or password should throw an error', () => {
       docker.login(undefined, undefined, registry);
 
-      expect(cp.execSync.mock.calls.length).toEqual(0);
+      expect(cp.execFileSync.mock.calls.length).toEqual(0);
       expect(core.setFailed).toHaveBeenCalled();
     });
 
     test('returns undefined if empty login and does not execute command', () => {
       docker.login(username, password, registry);
 
-      expect(cp.execSync.mock.calls.length).toEqual(0);
+      expect(cp.execFileSync.mock.calls.length).toEqual(0);
     });
   });
 
@@ -460,7 +531,7 @@ describe('Docker build, login & push commands', () => {
 
       docker.push(imageName, tags);
 
-      expect(cp.execSync).toHaveBeenCalledWith(`docker push ${imageName}:v1`, cpOptions);
+      expect(cp.execFileSync).toHaveBeenCalledWith('docker', ['push', `${imageName}:v1`], withOptions(cpOptions));
     });
 
     test('Docker Hub push with multiple tags', () => {
@@ -469,8 +540,8 @@ describe('Docker build, login & push commands', () => {
 
       docker.push(imageName, tags);
 
-      expect(cp.execSync).toHaveBeenCalledWith(`docker push ${imageName}:v1`, cpOptions);
-      expect(cp.execSync).toHaveBeenCalledWith(`docker push ${imageName}:latest`, cpOptions);
+      expect(cp.execFileSync).toHaveBeenCalledWith('docker', ['push', `${imageName}:v1`], withOptions(cpOptions));
+      expect(cp.execFileSync).toHaveBeenCalledWith('docker', ['push', `${imageName}:latest`], withOptions(cpOptions));
     });
 
     test('Skip push command if skipPush is set to true', () => {
@@ -479,7 +550,7 @@ describe('Docker build, login & push commands', () => {
       };
       docker.push('my-org/my-image', ['latest'], buildOpts);
 
-      expect(cp.execSync.mock.calls.length).toEqual(0);
+      expect(cp.execFileSync.mock.calls.length).toEqual(0);
     });
 
     test('Skip push command if multiPlatform is set to true', () => {
@@ -488,7 +559,104 @@ describe('Docker build, login & push commands', () => {
       };
       docker.push('my-org/my-image', ['latest'], buildOpts);
 
-      expect(cp.execSync.mock.calls.length).toEqual(0);
+      expect(cp.execFileSync.mock.calls.length).toEqual(0);
+    });
+  });
+  describe('Shell metacharacters in inputs (GHSA-5g33-2833-gvqh)', () => {
+    const payloads = [
+      'x; touch /tmp/pwned #',
+      'x$(touch /tmp/pwned)',
+      'x`touch /tmp/pwned`',
+      'x | touch /tmp/pwned',
+      'x && id'
+    ];
+
+    test.each(payloads)('build passes %p to docker as literal arguments', payload => {
+      const buildOpts = {
+        tags: [payload],
+        buildArgs: [`KEY=${payload}`],
+        labels: [`label=${payload}`],
+        target: payload,
+        platform: payload,
+        ssh: [payload],
+        secrets: [payload],
+        cacheFrom: [payload],
+        cacheTo: [payload],
+        buildDir: payload
+      };
+
+      docker.build('img', payload, buildOpts);
+
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        [
+          'build',
+          `--file=${payload}`,
+          `--tag=img:${payload}`,
+          `--build-arg=KEY=${payload}`,
+          `--label=label=${payload}`,
+          `--target=${payload}`,
+          `--platform=${payload}`,
+          `--ssh=${payload}`,
+          `--secret=${payload}`,
+          `--cache-from=${payload}`,
+          `--cache-to=${payload}`,
+          payload
+        ],
+        withOptions(cpOptions)
+      );
+    });
+
+    test.each(payloads)('login passes %p to docker as literal arguments', payload => {
+      docker.login(payload, 'password', `registry.example.com/${payload}`);
+
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        ['login', `--username=${payload}`, '--password-stdin', `registry.example.com/${payload}`],
+        withOptions({ input: 'password' })
+      );
+    });
+
+    test.each(payloads)('push passes %p to docker as a literal argument', payload => {
+      docker.push(`img${payload}`, [payload]);
+
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        ['push', `img${payload}:${payload}`],
+        withOptions(cpOptions)
+      );
+    });
+
+    test('ECR region and registry are passed as literal arguments', () => {
+      cp.execFileSync.mockReturnValueOnce('ecr-token');
+      const registry = '1.dkr.ecr.us-east-1;id;.amazonaws.com';
+
+      docker.login(undefined, undefined, registry);
+
+      expect(cp.execFileSync).toHaveBeenCalledWith('aws', ['ecr', 'get-login-password', '--region=us-east-1;id;']);
+      expect(cp.execFileSync).toHaveBeenCalledWith(
+        'docker',
+        ['login', '--username=AWS', '--password-stdin', registry],
+        withOptions({ input: 'ecr-token' })
+      );
+    });
+
+    test('enableBuildKit sets DOCKER_BUILDKIT in the environment, not the command', () => {
+      docker.build('img', 'Dockerfile', { tags: ['v1'], buildDir: '.', enableBuildKit: true });
+
+      const [file, args, options] = cp.execFileSync.mock.calls[0];
+      expect(file).toEqual('docker');
+      expect(args).toEqual(['build', '--file=Dockerfile', '--tag=img:v1', '.']);
+      expect(options.env.DOCKER_BUILDKIT).toEqual('1');
+    });
+
+    test.each([
+      ['build context', () => docker.build('img', 'Dockerfile', { tags: ['v1'], buildDir: '--output=/tmp' })],
+      ['registry', () => docker.login('user', 'password', '--config=/tmp')],
+      ['image reference', () => docker.push('--help', ['v1'])]
+    ])('rejects a %s that starts with "-"', (_name, run) => {
+      expect(run).toThrow('must not start with "-"');
+      expect(cp.execFileSync).not.toHaveBeenCalled();
     });
   });
 });

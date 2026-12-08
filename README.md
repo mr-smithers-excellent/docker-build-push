@@ -32,6 +32,7 @@ If you're experiencing issues, be sure you are using the [latest stable release]
 ### v7
 - **v7.2:** The legacy GitHub Docker registry (`docker.pkg.github.com`) is deprecated and no longer tested. The action logs a warning when it is used, and support will be removed in v8. See [Legacy docker.pkg.github.com (deprecated)](#legacy-dockerpkggithubcom-deprecated).
 - **v7.2.1:** CI-only security hardening; no change to the action.
+- **v7.2.2:** Security fix ([GHSA-5g33-2833-gvqh](https://github.com/mr-smithers-excellent/docker-build-push/security/advisories/GHSA-5g33-2833-gvqh)): Docker and AWS commands now run without a shell, so inputs are passed to `docker` exactly as written. Shell syntax inside inputs, such as `$VAR` or `$(...)`, is no longer expanded. Use `${{ env.VAR }}` instead, or `buildArgs: VAR` with no value to pass `VAR` from the environment.
 - Action runtime upgraded to Node.js 24 (GitHub is [deprecating Node.js 20](https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/) on Actions runners). Self-hosted runners must have Node.js 24 available.
 
 ### v6

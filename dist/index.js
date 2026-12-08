@@ -20017,58 +20017,47 @@ var createTags = (addLatest, addTimestamp) => {
   info(`Docker tags created: ${dockerTags}`);
   return dockerTags;
 };
-var createBuildCommand = (imageName, dockerfile, buildOpts2) => {
-  const tagsSuffix = buildOpts2.tags.map((tag) => `-t ${imageName}:${tag}`).join(" ");
-  const builder = buildOpts2.multiPlatform ? "buildx build" : "build";
-  let buildCommandPrefix = `docker ${builder} -f ${dockerfile} ${tagsSuffix}`;
-  if (buildOpts2.buildArgs) {
-    const argsSuffix = buildOpts2.buildArgs.map((arg) => `--build-arg ${arg}`).join(" ");
-    buildCommandPrefix = `${buildCommandPrefix} ${argsSuffix}`;
+var docker = (args, options = cpOptions) => import_child_process.default.execFileSync("docker", args, { env: process.env, ...options });
+var positional = (value, name) => {
+  if (typeof value === "string" && value.startsWith("-")) {
+    throw new Error(`Invalid ${name} "${value}": must not start with "-"`);
   }
-  if (buildOpts2.labels) {
-    const labelsSuffix = buildOpts2.labels.map((label) => `--label ${label}`).join(" ");
-    buildCommandPrefix = `${buildCommandPrefix} ${labelsSuffix}`;
-  }
+  return value;
+};
+var createBuildArgs = (imageName, dockerfile, buildOpts2) => {
+  const args = buildOpts2.multiPlatform ? ["buildx", "build"] : ["build"];
+  args.push(`--file=${dockerfile}`);
+  buildOpts2.tags.forEach((tag) => args.push(`--tag=${imageName}:${tag}`));
+  (buildOpts2.buildArgs || []).forEach((arg) => args.push(`--build-arg=${arg}`));
+  (buildOpts2.labels || []).forEach((label) => args.push(`--label=${label}`));
   if (buildOpts2.target) {
-    buildCommandPrefix = `${buildCommandPrefix} --target ${buildOpts2.target}`;
+    args.push(`--target=${buildOpts2.target}`);
   }
   if (buildOpts2.platform) {
-    buildCommandPrefix = `${buildCommandPrefix} --platform ${buildOpts2.platform}`;
+    args.push(`--platform=${buildOpts2.platform}`);
   }
   if (buildOpts2.multiPlatform && !buildOpts2.skipPush) {
-    buildCommandPrefix = `${buildCommandPrefix} --push`;
+    args.push("--push");
   }
-  if (buildOpts2.ssh) {
-    const sshSuffix = buildOpts2.ssh.map((ssh) => `--ssh ${ssh}`).join(" ");
-    buildCommandPrefix = `${buildCommandPrefix} ${sshSuffix}`;
-  }
-  if (buildOpts2.secrets) {
-    const secretsSuffix = buildOpts2.secrets.map((secret) => `--secret ${secret}`).join(" ");
-    buildCommandPrefix = `${buildCommandPrefix} ${secretsSuffix}`;
-  }
-  if (buildOpts2.cacheFrom) {
-    const cacheFromSuffix = buildOpts2.cacheFrom.map((ref) => `--cache-from ${ref}`).join(" ");
-    buildCommandPrefix = `${buildCommandPrefix} ${cacheFromSuffix}`;
-  }
-  if (buildOpts2.cacheTo) {
-    const cacheToSuffix = buildOpts2.cacheTo.map((ref) => `--cache-to ${ref}`).join(" ");
-    buildCommandPrefix = `${buildCommandPrefix} ${cacheToSuffix}`;
-  }
-  if (buildOpts2.enableBuildKit) {
-    buildCommandPrefix = `DOCKER_BUILDKIT=1 ${buildCommandPrefix}`;
-  }
-  info(`BuildCommand ${buildCommandPrefix} ${buildOpts2.buildDir}`);
-  return `${buildCommandPrefix} ${buildOpts2.buildDir}`;
+  (buildOpts2.ssh || []).forEach((ssh) => args.push(`--ssh=${ssh}`));
+  (buildOpts2.secrets || []).forEach((secret) => args.push(`--secret=${secret}`));
+  (buildOpts2.cacheFrom || []).forEach((ref) => args.push(`--cache-from=${ref}`));
+  (buildOpts2.cacheTo || []).forEach((ref) => args.push(`--cache-to=${ref}`));
+  args.push(positional(buildOpts2.buildDir, "directory"));
+  return args;
 };
 var build = (imageName, dockerfile, buildOpts2) => {
   if (!import_fs2.default.existsSync(dockerfile)) {
     setFailed(`Dockerfile does not exist in location ${dockerfile}`);
   }
   if (buildOpts2.multiPlatform && !buildOpts2.overrideDriver) {
-    import_child_process.default.execSync("docker buildx create --use");
+    docker(["buildx", "create", "--use"]);
   }
+  const args = createBuildArgs(imageName, dockerfile, buildOpts2);
+  const options = buildOpts2.enableBuildKit ? { ...cpOptions, env: { ...process.env, DOCKER_BUILDKIT: "1" } } : cpOptions;
   info(`Building Docker image ${imageName} with tags ${buildOpts2.tags}...`);
-  import_child_process.default.execSync(createBuildCommand(imageName, dockerfile, buildOpts2), cpOptions);
+  info(`BuildCommand ${buildOpts2.enableBuildKit ? "DOCKER_BUILDKIT=1 " : ""}docker ${args.join(" ")}`);
+  docker(args, options);
 };
 var isEcr = (registry) => registry && registry.includes("amazonaws");
 var getRegion = (registry) => registry.substring(registry.indexOf("ecr.") + 4, registry.indexOf(".amazonaws"));
@@ -20076,12 +20065,11 @@ var login = (username, password, registry) => {
   if (isEcr(registry)) {
     const region = getRegion(registry);
     info(`Logging into ECR region ${region}...`);
-    import_child_process.default.execSync(
-      `aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}`
-    );
+    const ecrPassword = import_child_process.default.execFileSync("aws", ["ecr", "get-login-password", `--region=${region}`]);
+    docker(["login", "--username=AWS", "--password-stdin", positional(registry, "registry")], { input: ecrPassword });
   } else if (username && password) {
     info(`Logging into Docker registry ${registry}...`);
-    import_child_process.default.execSync(`docker login -u ${username} --password-stdin ${registry}`, {
+    docker(["login", `--username=${username}`, "--password-stdin", positional(registry, "registry")], {
       input: password
     });
   } else {
@@ -20101,7 +20089,7 @@ var push = (imageName, tags, buildOpts2) => {
   info(`Pushing individual tags ${tagArray} for Docker image ${imageName}...`);
   tagArray.forEach((tag) => {
     info(`Pushing tag: ${tag}`);
-    import_child_process.default.execSync(`docker push ${imageName}:${tag}`, cpOptions);
+    docker(["push", positional(`${imageName}:${tag}`, "image")]);
   });
 };
 

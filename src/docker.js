@@ -63,61 +63,51 @@ const createTags = (addLatest, addTimestamp) => {
   return dockerTags;
 };
 
-// Dynamically create 'docker build' command based on inputs provided
-const createBuildCommand = (imageName, dockerfile, buildOpts) => {
-  const tagsSuffix = buildOpts.tags.map(tag => `-t ${imageName}:${tag}`).join(' ');
-  const builder = buildOpts.multiPlatform ? 'buildx build' : 'build';
+// Commands are run with execFileSync and an argument array, never through a
+// shell: action inputs (tags, build args, labels, registry, ...) can contain
+// attacker-influenced text, so they must reach docker as literal arguments.
+// Flag values use the --flag=value form so a value starting with "-" can't be
+// read as a separate flag. See GHSA-5g33-2833-gvqh.
+const docker = (args, options = cpOptions) => cp.execFileSync('docker', args, { env: process.env, ...options });
 
-  let buildCommandPrefix = `docker ${builder} -f ${dockerfile} ${tagsSuffix}`;
-
-  if (buildOpts.buildArgs) {
-    const argsSuffix = buildOpts.buildArgs.map(arg => `--build-arg ${arg}`).join(' ');
-    buildCommandPrefix = `${buildCommandPrefix} ${argsSuffix}`;
+// Positional arguments (image references, registries, the build context) must
+// not start with "-", or docker would parse them as flags.
+const positional = (value, name) => {
+  if (typeof value === 'string' && value.startsWith('-')) {
+    throw new Error(`Invalid ${name} "${value}": must not start with "-"`);
   }
+  return value;
+};
 
-  if (buildOpts.labels) {
-    const labelsSuffix = buildOpts.labels.map(label => `--label ${label}`).join(' ');
-    buildCommandPrefix = `${buildCommandPrefix} ${labelsSuffix}`;
-  }
+// Build the 'docker build' argument list based on inputs provided
+const createBuildArgs = (imageName, dockerfile, buildOpts) => {
+  const args = buildOpts.multiPlatform ? ['buildx', 'build'] : ['build'];
+
+  args.push(`--file=${dockerfile}`);
+  buildOpts.tags.forEach(tag => args.push(`--tag=${imageName}:${tag}`));
+
+  (buildOpts.buildArgs || []).forEach(arg => args.push(`--build-arg=${arg}`));
+  (buildOpts.labels || []).forEach(label => args.push(`--label=${label}`));
 
   if (buildOpts.target) {
-    buildCommandPrefix = `${buildCommandPrefix} --target ${buildOpts.target}`;
+    args.push(`--target=${buildOpts.target}`);
   }
 
   if (buildOpts.platform) {
-    buildCommandPrefix = `${buildCommandPrefix} --platform ${buildOpts.platform}`;
+    args.push(`--platform=${buildOpts.platform}`);
   }
 
   if (buildOpts.multiPlatform && !buildOpts.skipPush) {
-    buildCommandPrefix = `${buildCommandPrefix} --push`;
+    args.push('--push');
   }
 
-  if (buildOpts.ssh) {
-    const sshSuffix = buildOpts.ssh.map(ssh => `--ssh ${ssh}`).join(' ');
-    buildCommandPrefix = `${buildCommandPrefix} ${sshSuffix}`;
-  }
+  (buildOpts.ssh || []).forEach(ssh => args.push(`--ssh=${ssh}`));
+  (buildOpts.secrets || []).forEach(secret => args.push(`--secret=${secret}`));
+  (buildOpts.cacheFrom || []).forEach(ref => args.push(`--cache-from=${ref}`));
+  (buildOpts.cacheTo || []).forEach(ref => args.push(`--cache-to=${ref}`));
 
-  if (buildOpts.secrets) {
-    const secretsSuffix = buildOpts.secrets.map(secret => `--secret ${secret}`).join(' ');
-    buildCommandPrefix = `${buildCommandPrefix} ${secretsSuffix}`;
-  }
-
-  if (buildOpts.cacheFrom) {
-    const cacheFromSuffix = buildOpts.cacheFrom.map(ref => `--cache-from ${ref}`).join(' ');
-    buildCommandPrefix = `${buildCommandPrefix} ${cacheFromSuffix}`;
-  }
-
-  if (buildOpts.cacheTo) {
-    const cacheToSuffix = buildOpts.cacheTo.map(ref => `--cache-to ${ref}`).join(' ');
-    buildCommandPrefix = `${buildCommandPrefix} ${cacheToSuffix}`;
-  }
-
-  if (buildOpts.enableBuildKit) {
-    buildCommandPrefix = `DOCKER_BUILDKIT=1 ${buildCommandPrefix}`;
-  }
-  core.info(`BuildCommand ${buildCommandPrefix} ${buildOpts.buildDir}`);
-
-  return `${buildCommandPrefix} ${buildOpts.buildDir}`;
+  args.push(positional(buildOpts.buildDir, 'directory'));
+  return args;
 };
 
 // Perform 'docker build' command
@@ -128,11 +118,17 @@ const build = (imageName, dockerfile, buildOpts) => {
 
   // Setup buildx driver
   if (buildOpts.multiPlatform && !buildOpts.overrideDriver) {
-    cp.execSync('docker buildx create --use');
+    docker(['buildx', 'create', '--use']);
   }
 
+  const args = createBuildArgs(imageName, dockerfile, buildOpts);
+  const options = buildOpts.enableBuildKit
+    ? { ...cpOptions, env: { ...process.env, DOCKER_BUILDKIT: '1' } }
+    : cpOptions;
+
   core.info(`Building Docker image ${imageName} with tags ${buildOpts.tags}...`);
-  cp.execSync(createBuildCommand(imageName, dockerfile, buildOpts), cpOptions);
+  core.info(`BuildCommand ${buildOpts.enableBuildKit ? 'DOCKER_BUILDKIT=1 ' : ''}docker ${args.join(' ')}`);
+  docker(args, options);
 };
 
 const isEcr = registry => registry && registry.includes('amazonaws');
@@ -145,12 +141,11 @@ const login = (username, password, registry) => {
   if (isEcr(registry)) {
     const region = getRegion(registry);
     core.info(`Logging into ECR region ${region}...`);
-    cp.execSync(
-      `aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}`
-    );
+    const ecrPassword = cp.execFileSync('aws', ['ecr', 'get-login-password', `--region=${region}`]);
+    docker(['login', '--username=AWS', '--password-stdin', positional(registry, 'registry')], { input: ecrPassword });
   } else if (username && password) {
     core.info(`Logging into Docker registry ${registry}...`);
-    cp.execSync(`docker login -u ${username} --password-stdin ${registry}`, {
+    docker(['login', `--username=${username}`, '--password-stdin', positional(registry, 'registry')], {
       input: password
     });
   } else {
@@ -175,7 +170,7 @@ const push = (imageName, tags, buildOpts) => {
 
   tagArray.forEach(tag => {
     core.info(`Pushing tag: ${tag}`);
-    cp.execSync(`docker push ${imageName}:${tag}`, cpOptions);
+    docker(['push', positional(`${imageName}:${tag}`, 'image')]);
   });
 };
 
