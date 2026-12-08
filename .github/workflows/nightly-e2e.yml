@@ -3,6 +3,7 @@ name: 'Nightly e2e Tests'
 on:
   schedule:
     - cron: '0 8 * * *' # everyday at 8am UTC
+  workflow_dispatch: # manual run from the Actions tab, e.g. after a security fix
 
 jobs:
   e2e:
