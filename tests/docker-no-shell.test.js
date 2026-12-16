@@ -20,14 +20,26 @@ describeUnix('Commands never run through a shell', () => {
   let dir;
   let marker;
   let argsLog;
+  let stdinLog;
   let originalPath;
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dbp-no-shell-'));
     marker = path.join(dir, 'pwned');
     argsLog = path.join(dir, 'args');
+    stdinLog = path.join(dir, 'stdin');
     const stub = path.join(dir, 'docker');
-    fs.writeFileSync(stub, `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${argsLog}"; done\n`);
+    // Like real docker, read stdin for --password-stdin. A stub that exits
+    // without reading it can make writing the password fail with EPIPE.
+    fs.writeFileSync(
+      stub,
+      [
+        '#!/bin/sh',
+        `for a in "$@"; do printf '%s\\n' "$a" >> "${argsLog}"; done`,
+        `case " $* " in *" --password-stdin "*) cat > "${stdinLog}" ;; esac`,
+        ''
+      ].join('\n')
+    );
     fs.chmodSync(stub, 0o755);
     originalPath = process.env.PATH;
     process.env.PATH = `${dir}${path.delimiter}${originalPath}`;
@@ -73,6 +85,7 @@ describeUnix('Commands never run through a shell', () => {
       '--password-stdin',
       `r && touch ${marker}`
     ]);
+    expect(fs.readFileSync(stdinLog, 'utf8')).toBe('password');
   });
 
   test('push', () => {
